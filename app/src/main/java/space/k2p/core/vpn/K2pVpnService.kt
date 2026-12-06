@@ -492,7 +492,11 @@ class K2pVpnService : VpnService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val displayName = serverName.ifBlank { "Защищённое подключение" }
+        val displayName = when {
+            serverName.isBlank() -> "Защищённое подключение"
+            isEmergencySession -> serverName
+            else -> ServerFlagResolver.ensureFlagPrefix(serverName)
+        }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_k2p_monochrome)

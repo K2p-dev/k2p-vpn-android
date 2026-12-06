@@ -12,8 +12,8 @@ android {
         applicationId = "space.k2p"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.6.11-beta"
+        versionCode = 19
+        versionName = "0.6.12-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

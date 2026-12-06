@@ -18,6 +18,7 @@ import space.k2p.core.logging.LogTag
 import space.k2p.core.network.WhitelistDetectorService
 import space.k2p.core.vpn.OpenFluxEngine
 import space.k2p.core.vpn.RealVpnCoreEngine
+import space.k2p.core.vpn.ServerFlagResolver
 import space.k2p.core.vpn.VpnCoreEngine
 import space.k2p.core.vpn.VpnServerNode
 import space.k2p.core.vpn.VpnState
@@ -175,7 +176,7 @@ class MainViewModel(
         viewModelScope.launch {
             try {
                 RealVpnCoreEngine.isEmergencyMode = false
-                RealVpnCoreEngine.currentServerName = node.name
+                RealVpnCoreEngine.currentServerName = ServerFlagResolver.formatDisplayTitle(node)
                 val configJson = XrayConfigBuilder.build(node)
                 vpnCoreEngine.start(configJson)
             } catch (e: Exception) {
@@ -258,7 +259,7 @@ class MainViewModel(
             subscriptionRepository.selectNode(node)
             // If already connected, restart tunnel on new node
             if (_uiState.value.vpnState == VpnState.CONNECTED) {
-                RealVpnCoreEngine.currentServerName = node.name
+                RealVpnCoreEngine.currentServerName = ServerFlagResolver.formatDisplayTitle(node)
                 val configJson = XrayConfigBuilder.build(node)
                 vpnCoreEngine.start(configJson)
             }

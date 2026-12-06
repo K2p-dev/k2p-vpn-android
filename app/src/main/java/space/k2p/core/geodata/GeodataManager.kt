@@ -15,6 +15,7 @@ import space.k2p.core.logging.AppLogger
 import space.k2p.core.logging.LogTag
 import space.k2p.core.vpn.K2pVpnService
 import space.k2p.core.vpn.RealVpnCoreEngine
+import space.k2p.core.vpn.ServerFlagResolver
 import space.k2p.core.vpn.VpnServerNode
 import space.k2p.core.vpn.VpnState
 import space.k2p.core.vpn.XrayConfigBuilder
@@ -166,12 +167,13 @@ object GeodataManager {
             } else emptyList()
 
             val targetNode = nodes.firstOrNull { it.id == selectedId } ?: nodes.firstOrNull() ?: return
-            RealVpnCoreEngine.currentServerName = targetNode.name
+            val serverTitle = ServerFlagResolver.formatDisplayTitle(targetNode)
+            RealVpnCoreEngine.currentServerName = serverTitle
             val configJson = XrayConfigBuilder.build(targetNode)
             val intent = Intent(context, K2pVpnService::class.java).apply {
                 action = K2pVpnService.ACTION_CONNECT
                 putExtra(K2pVpnService.EXTRA_CONFIG_JSON, configJson)
-                putExtra(K2pVpnService.EXTRA_SERVER_NAME, targetNode.name)
+                putExtra(K2pVpnService.EXTRA_SERVER_NAME, serverTitle)
             }
             ContextCompat.startForegroundService(context, intent)
         } catch (_: Exception) {

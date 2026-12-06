@@ -99,8 +99,8 @@ import space.k2p.K2pApp
 import space.k2p.core.network.WhitelistDetectorService
 import space.k2p.core.network.WhitelistVerdict
 import space.k2p.core.vpn.OpenFluxEngine
+import space.k2p.core.vpn.ServerFlagResolver
 import space.k2p.core.vpn.VpnCoreProvider
-import space.k2p.core.vpn.VpnServerNode
 import space.k2p.core.vpn.VpnState
 import space.k2p.data.api.model.DeviceItemDto
 import space.k2p.data.api.model.EmergencyTransportStatus
@@ -783,7 +783,7 @@ fun MainScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = activeNode?.flagEmoji ?: "🌐",
+                                text = ServerFlagResolver.resolveFlag(activeNode),
                                 fontSize = 28.sp
                             )
                             Spacer(modifier = Modifier.width(14.dp))
@@ -793,7 +793,7 @@ fun MainScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = activeNode?.name ?: "Выберите сервер",
+                                        text = ServerFlagResolver.resolveDisplayName(activeNode),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -1089,7 +1089,10 @@ fun MainScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 modifier = Modifier.weight(1f)
                                             ) {
-                                                Text(text = node.flagEmoji, fontSize = 28.sp)
+                                                Text(
+                                                    text = ServerFlagResolver.resolveFlag(node),
+                                                    fontSize = 28.sp
+                                                )
                                                 Spacer(modifier = Modifier.width(12.dp))
                                                 Column(modifier = Modifier.weight(1f, fill = false)) {
                                                     Row(
@@ -1097,7 +1100,7 @@ fun MainScreen(
                                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                     ) {
                                                         Text(
-                                                            text = node.name,
+                                                            text = ServerFlagResolver.resolveDisplayName(node),
                                                             style = MaterialTheme.typography.bodyLarge,
                                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                                             color = MaterialTheme.colorScheme.onSurface,

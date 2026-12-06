@@ -33,6 +33,7 @@ import space.k2p.core.preferences.ThemeMode
 import space.k2p.core.preferences.ThemePreferences
 import space.k2p.core.vpn.K2pVpnService
 import space.k2p.core.vpn.RealVpnCoreEngine
+import space.k2p.core.vpn.ServerFlagResolver
 import space.k2p.core.vpn.VpnServerNode
 import space.k2p.core.vpn.XrayConfigBuilder
 import space.k2p.ui.navigation.K2pNavHost
@@ -181,13 +182,14 @@ class MainActivity : ComponentActivity() {
 
             val targetNode = nodes.firstOrNull { it.id == selectedId } ?: nodes.firstOrNull()
             if (targetNode != null) {
-                RealVpnCoreEngine.currentServerName = targetNode.name
+                val serverTitle = ServerFlagResolver.formatDisplayTitle(targetNode)
+                RealVpnCoreEngine.currentServerName = serverTitle
                 RealVpnCoreEngine.isEmergencyMode = false
                 val configJson = XrayConfigBuilder.build(targetNode)
                 val intent = Intent(this@MainActivity, K2pVpnService::class.java).apply {
                     action = K2pVpnService.ACTION_CONNECT
                     putExtra(K2pVpnService.EXTRA_CONFIG_JSON, configJson)
-                    putExtra(K2pVpnService.EXTRA_SERVER_NAME, targetNode.name)
+                    putExtra(K2pVpnService.EXTRA_SERVER_NAME, serverTitle)
                     putExtra(K2pVpnService.EXTRA_EMERGENCY_MODE, false)
                 }
                 ContextCompat.startForegroundService(this@MainActivity, intent)

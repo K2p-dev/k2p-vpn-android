@@ -201,9 +201,9 @@ object SubscriptionParser {
 
         return VpnServerNode(
             id = rawUri.hashCode().toString(),
-            name = info.finalName,
+            name = info.displayName,
             flagEmoji = info.flagEmoji,
-            countryName = info.country,
+            countryName = info.countryName,
             protocolLabel = "VLESS • $transportLabel • $securityLabel",
             isLte = info.isLte,
             rawUri = rawUri,
@@ -269,9 +269,9 @@ object SubscriptionParser {
 
         return VpnServerNode(
             id = rawUri.hashCode().toString(),
-            name = info.finalName,
+            name = info.displayName,
             flagEmoji = info.flagEmoji,
-            countryName = info.country,
+            countryName = info.countryName,
             protocolLabel = "Hysteria2 • TLS",
             isLte = info.isLte,
             rawUri = rawUri,
@@ -286,76 +286,8 @@ object SubscriptionParser {
         )
     }
 
-    // Matches regional indicator flag symbols (e.g. 🇫🇮, 🇺🇸, 🇷🇺)
-    private val REGIONAL_FLAG_REGEX = Regex("^[\\uD83C][\\uDDE6-\\uDDFF][\\uD83C][\\uDDE6-\\uDDFF]")
-
-    private data class ProcessedNodeInfo(
-        val finalName: String,
-        val flagEmoji: String,
-        val country: String,
-        val isLte: Boolean
-    )
-
-    private fun processServerNodeName(rawName: String, host: String): ProcessedNodeInfo {
-        var text = rawName.trim()
-
-        // 1. Detect and strip leading flag emoji
-        val flagMatch = REGIONAL_FLAG_REGEX.find(text)
-        val leadingFlag = flagMatch?.value
-        if (leadingFlag != null) {
-            text = text.removePrefix(leadingFlag).trim().removePrefix("-").trim()
-        }
-
-        // 2. Detect LTE
-        val isLte = text.contains("LTE", ignoreCase = true)
-
-        // 3. Strip "- LTE", "– LTE", "— LTE", "LTE"
-        if (isLte) {
-            text = text
-                .replace(Regex("[-–—]?\\s*LTE\\b", RegexOption.IGNORE_CASE), "")
-                .trim()
-                .removeSuffix("-")
-                .removeSuffix("–")
-                .removeSuffix("—")
-                .trim()
-        }
-
-        val (detectedFlag, country) = detectCountry(rawName, host)
-        val finalFlag = leadingFlag ?: detectedFlag
-        val finalName = if (text.isNotBlank()) text else rawName.trim()
-
-        return ProcessedNodeInfo(
-            finalName = finalName,
-            flagEmoji = finalFlag,
-            country = country,
-            isLte = isLte
-        )
-    }
-
-    private fun detectCountry(name: String, host: String): Pair<String, String> {
-        val combined = "$name $host".lowercase(Locale.ROOT)
-        return when {
-            combined.contains("хельсинки") || combined.contains("helsinki") || combined.contains("финлянд") || combined.contains("finland") || combined.contains(".fi") ->
-                Pair("🇫🇮", "Финляндия")
-            combined.contains("сша") || combined.contains("us") || combined.contains("usa") || combined.contains("united states") || combined.contains("америк") ->
-                Pair("🇺🇸", "США")
-            combined.contains("нидерланд") || combined.contains("netherlands") || combined.contains("амстердам") || combined.contains("amsterdam") || combined.contains(".nl") ->
-                Pair("🇳🇱", "Нидерланды")
-            combined.contains("росси") || combined.contains("russia") || combined.contains("москв") || combined.contains("moscow") || combined.contains("спб") || combined.contains(".ru") ->
-                Pair("🇷🇺", "Россия")
-            combined.contains("герман") || combined.contains("germany") || combined.contains("франкфурт") || combined.contains("frankfurt") || combined.contains("берлин") || combined.contains("berlin") || combined.contains(".de") ->
-                Pair("🇩🇪", "Германия")
-            combined.contains("великобритан") || combined.contains("uk") || combined.contains("london") || combined.contains("лондон") || combined.contains(".uk") ->
-                Pair("🇬🇧", "Великобритания")
-            combined.contains("турци") || combined.contains("turkey") || combined.contains("стамбул") || combined.contains("istanbul") || combined.contains(".tr") ->
-                Pair("🇹🇷", "Турция")
-            combined.contains("казахстан") || combined.contains("kazakhstan") || combined.contains("алматы") || combined.contains(".kz") ->
-                Pair("🇰🇿", "Казахстан")
-            combined.contains("швеци") || combined.contains("sweden") || combined.contains("стокгольм") || combined.contains(".se") ->
-                Pair("🇸🇪", "Швеция")
-            else ->
-                Pair("🌐", "Сервер")
-        }
+    private fun processServerNodeName(rawName: String, host: String): ServerFlagResolver.ParsedNodeRemark {
+        return ServerFlagResolver.parseNodeRemark(rawName, host)
     }
 
     private fun decodeSafeUrl(value: String): String {

@@ -34,7 +34,12 @@ class K2pTileService : TileService() {
                 tile.state = Tile.STATE_ACTIVE
                 tile.label = "Как 2 пальца"
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    tile.subtitle = RealVpnCoreEngine.currentServerName.ifBlank { "Подключен" }
+                    val rawServerName = RealVpnCoreEngine.currentServerName
+                    tile.subtitle = when {
+                        rawServerName.isBlank() -> "Подключен"
+                        RealVpnCoreEngine.isEmergencyMode -> rawServerName
+                        else -> ServerFlagResolver.ensureFlagPrefix(rawServerName)
+                    }
                 }
             }
             VpnState.CONNECTING -> {
@@ -111,11 +116,14 @@ class K2pTileService : TileService() {
                     val targetNode = nodes.firstOrNull { it.id == selectedId } ?: nodes.firstOrNull()
 
                     if (targetNode != null) {
+                        val serverTitle = ServerFlagResolver.formatDisplayTitle(targetNode)
+                        RealVpnCoreEngine.currentServerName = serverTitle
+                        RealVpnCoreEngine.isEmergencyMode = false
                         val configJson = XrayConfigBuilder.build(targetNode)
                         val intent = Intent(this@K2pTileService, K2pVpnService::class.java).apply {
                             action = K2pVpnService.ACTION_CONNECT
                             putExtra(K2pVpnService.EXTRA_CONFIG_JSON, configJson)
-                            putExtra(K2pVpnService.EXTRA_SERVER_NAME, targetNode.name)
+                            putExtra(K2pVpnService.EXTRA_SERVER_NAME, serverTitle)
                         }
                         ContextCompat.startForegroundService(this@K2pTileService, intent)
                     } else {
