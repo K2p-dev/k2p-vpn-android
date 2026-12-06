@@ -40,7 +40,7 @@ class NetworkModule(
         val host = original.url.host
 
         // Attach Authorization and device headers ONLY to our own backend domain
-        if (host.endsWith("proksbro.space")) {
+        if (host.endsWith("k2p.pro")) {
             val builder = original.newBuilder()
 
             // Pass HWID and Device Name headers on every request to our API
@@ -63,7 +63,7 @@ class NetworkModule(
         val request = chain.request()
         val response = chain.proceed(request)
 
-        if (response.code == 401 && request.url.host.endsWith("proksbro.space")) {
+        if (response.code == 401 && request.url.host.endsWith("k2p.pro")) {
             val peekedBody = try {
                 response.peekBody(2048).string()
             } catch (_: Exception) {

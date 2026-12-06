@@ -10,9 +10,9 @@ object AppConfig {
     val VERSION_NAME: String get() = BuildConfig.VERSION_NAME
     val VERSION_CODE: Int get() = BuildConfig.VERSION_CODE
 
-    const val API_BASE_URL: String = "https://api.proksbro.space"
-    const val CABINET_URL: String = "https://lk.proksbro.space"
-    const val OFFER_URL: String = "https://pay.proksbro.space/offer"
+    const val API_BASE_URL: String = "https://api.k2p.pro"
+    const val CABINET_URL: String = "https://lk.k2p.pro"
+    const val OFFER_URL: String = "https://pay.k2p.pro/offer"
     const val BOT_URL: String = "https://t.me/easyforeasy_bot"
     const val SUPPORT_URL: String = "https://t.me/two_fingers_suport"
 

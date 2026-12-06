@@ -12,17 +12,17 @@ android {
         applicationId = "space.k2p"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "0.6.10-beta"
+        versionCode = 18
+        versionName = "0.6.11-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "APP_NAME", "\"Как 2 пальца\"")
         buildConfigField("String", "APP_SLOGAN", "\"Два движения. Ноль проблем.\"")
         buildConfigField("String", "PACKAGE_NAME", "\"space.k2p\"")
-        buildConfigField("String", "API_BASE_URL", "\"https://api.proksbro.space\"")
-        buildConfigField("String", "CABINET_URL", "\"https://lk.proksbro.space\"")
-        buildConfigField("String", "OFFER_URL", "\"https://pay.proksbro.space/offer\"")
+        buildConfigField("String", "API_BASE_URL", "\"https://api.k2p.pro\"")
+        buildConfigField("String", "CABINET_URL", "\"https://lk.k2p.pro\"")
+        buildConfigField("String", "OFFER_URL", "\"https://pay.k2p.pro/offer\"")
         buildConfigField("String", "BOT_URL", "\"https://t.me/easyforeasy_bot\"")
         buildConfigField("String", "SUPPORT_URL", "\"https://t.me/two_fingers_suport\"")
         buildConfigField("String", "GITHUB_RELEASES_API", "\"https://api.github.com/repos/K2p-dev/k2p-vpn-android/releases?per_page=1\"")
