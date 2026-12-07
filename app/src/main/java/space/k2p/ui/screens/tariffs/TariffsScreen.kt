@@ -1,5 +1,6 @@
 package space.k2p.ui.screens.tariffs
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
@@ -43,8 +45,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import space.k2p.core.util.LinkHandler
+import space.k2p.data.api.model.ActiveDiscountDto
 import space.k2p.data.api.model.TariffDto
 import space.k2p.ui.components.BrandBackground
 import space.k2p.ui.theme.BrandCrimson
@@ -201,6 +209,12 @@ fun TariffsScreen(
                 }
             }
 
+            // Active global discount banner if present
+            uiState.activeDiscount?.let { discount ->
+                Spacer(modifier = Modifier.height(14.dp))
+                ActiveDiscountBanner(discount = discount)
+            }
+
             // Error banner if any
             if (!uiState.errorMessage.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(14.dp))
@@ -282,6 +296,109 @@ fun TariffsScreen(
     }
 }
 
+private val RainbowDiscountColors = listOf(
+    Color(0xFFFF5F6D),
+    Color(0xFFFFC371),
+    Color(0xFFFACC15),
+    Color(0xFF4ADE80),
+    Color(0xFF38BDF8),
+    Color(0xFFA855F7)
+)
+
+private fun discountAccentColor(colorKey: String): Color = when (colorKey.trim().lowercase()) {
+    "white" -> Color.White
+    "blue" -> Color(0xFF38BDF8)
+    "yellow" -> Color(0xFFFACC15)
+    "orange" -> Color(0xFFFB923C)
+    "rainbow" -> Color(0xFF38BDF8)
+    else -> Color.White
+}
+
+private fun discountTextStyle(colorKey: String, baseStyle: TextStyle): TextStyle {
+    return if (colorKey.trim().equals("rainbow", ignoreCase = true)) {
+        baseStyle.copy(brush = Brush.linearGradient(colors = RainbowDiscountColors))
+    } else {
+        baseStyle.copy(color = discountAccentColor(colorKey))
+    }
+}
+
+@Composable
+private fun ActiveDiscountBanner(
+    discount: ActiveDiscountDto,
+    modifier: Modifier = Modifier
+) {
+    val isRainbow = discount.color.trim().equals("rainbow", ignoreCase = true)
+    val accentColor = discountAccentColor(discount.color)
+    val borderBrush = if (isRainbow) {
+        Brush.linearGradient(colors = RainbowDiscountColors.map { it.copy(alpha = 0.7f) })
+    } else {
+        SolidColor(accentColor.copy(alpha = 0.45f))
+    }
+    val shape = RoundedCornerShape(18.dp)
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF181115)),
+        shape = shape,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(width = 1.dp, brush = borderBrush, shape = shape)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.LocalOffer,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = discount.title.ifBlank { "Специальное предложение" },
+                    style = discountTextStyle(
+                        colorKey = discount.color,
+                        baseStyle = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "-${discount.percent}%",
+                    style = discountTextStyle(
+                        colorKey = discount.color,
+                        baseStyle = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Black
+                        )
+                    ),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun TariffCard(
     tariff: TariffDto,
@@ -292,7 +409,9 @@ fun TariffCard(
 ) {
     val isTrial = tariff.months == 0
     val isDisabledTrial = isTrial && isTrialUsed
-    val hasDiscount = tariff.finalPrice < tariff.basePrice
+    val originalPrice = tariff.effectiveOriginalPrice
+    val currentPrice = tariff.effectivePrice
+    val hasDiscount = currentPrice < originalPrice
 
     Card(
         colors = CardDefaults.cardColors(
@@ -390,11 +509,14 @@ fun TariffCard(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 // Prices
-                Column(horizontalAlignment = Alignment.End) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     if (hasDiscount) {
                         Text(
-                            text = "${tariff.basePrice} ₽",
-                            style = MaterialTheme.typography.bodySmall.copy(
+                            text = "$originalPrice ₽",
+                            style = MaterialTheme.typography.bodyMedium.copy(
                                 textDecoration = TextDecoration.LineThrough
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
@@ -404,7 +526,7 @@ fun TariffCard(
                     }
 
                     Text(
-                        text = "${tariff.finalPrice} ₽",
+                        text = "$currentPrice ₽",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Black,
                         color = MaterialTheme.colorScheme.primary,

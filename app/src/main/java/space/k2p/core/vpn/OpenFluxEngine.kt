@@ -97,6 +97,11 @@ object OpenFluxEngine {
                 LogTag.OPENFLUX,
                 "sessionSecret короче 16 символов (len=${secret.length}), запуск без EncryptionKeyFile"
             )
+        } else {
+            AppLogger.w(
+                LogTag.OPENFLUX,
+                "sessionSecret отсутствует, запуск без EncryptionKeyFile"
+            )
         }
 
         val cookieStoreFile = File(workDir, "cookies-${emergencyState.transportType.openFluxName}.json")
@@ -128,7 +133,7 @@ object OpenFluxEngine {
         val dnsServer = resolvePhysicalDns(context)
         AppLogger.i(
             LogTag.OPENFLUX,
-            "Запуск изолированного процесса libopenflux.so: transport=${emergencyState.transportType.openFluxName}, socks5=127.0.0.1:$freePort, dns=$dnsServer, encrypted=${secretFile != null}"
+            "Локальный запуск libopenflux.so из кэша: transport=${emergencyState.transportType.openFluxName}, socks5=127.0.0.1:$freePort, dns=$dnsServer, encrypted=${secretFile != null}"
         )
 
         val command = mutableListOf(

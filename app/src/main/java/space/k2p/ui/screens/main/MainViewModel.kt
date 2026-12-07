@@ -194,26 +194,31 @@ class MainViewModel(
         if (_uiState.value.isEmergencyLaunching) return
 
         val emergencyRepo = K2pApp.instance.emergencyTransportRepository
-        val currentEmergency = emergencyRepo.state.value
-        if (currentEmergency.status != EmergencyTransportStatus.VALID || currentEmergency.docUrl.isBlank()) {
-            _uiState.update {
-                it.copy(errorMessage = "Сначала привяжите рабочий документ в настройках экстренного обхода")
-            }
-            return
-        }
-
         viewModelScope.launch {
             _uiState.update { it.copy(isEmergencyLaunching = true) }
             try {
-                val activateResult = emergencyRepo.activateOnServer()
-                if (activateResult.isFailure) {
-                    val msg = activateResult.exceptionOrNull()?.message ?: "Не удалось активировать воркер OpenFlux"
-                    _uiState.update { it.copy(isEmergencyLaunching = false, errorMessage = msg) }
+                // Use locally cached doc_url and session_secret without blocking on api.k2p.pro
+                val cachedState = emergencyRepo.getCachedState()
+                if (cachedState.status != EmergencyTransportStatus.VALID || cachedState.docUrl.isBlank()) {
+                    _uiState.update {
+                        it.copy(
+                            isEmergencyLaunching = false,
+                            errorMessage = "Сначала привяжите рабочий документ в настройках экстренного обхода"
+                        )
+                    }
+                    return@launch
+                }
+                if (cachedState.sessionSecret.isBlank()) {
+                    _uiState.update {
+                        it.copy(
+                            isEmergencyLaunching = false,
+                            errorMessage = "Нет локального ключа OpenFlux. Откройте настройки обхода при наличии интернета для синхронизации."
+                        )
+                    }
                     return@launch
                 }
 
-                val activatedState = activateResult.getOrNull() ?: currentEmergency
-                val startResult = OpenFluxEngine.start(K2pApp.instance, activatedState)
+                val startResult = OpenFluxEngine.start(K2pApp.instance, cachedState)
                 if (startResult.isFailure) {
                     val msg = startResult.exceptionOrNull()?.message ?: "Не удалось запустить OpenFlux"
                     _uiState.update { it.copy(isEmergencyLaunching = false, errorMessage = msg) }
@@ -226,10 +231,13 @@ class MainViewModel(
                     socksPort = socksPort,
                     context = K2pApp.instance
                 )
-                RealVpnCoreEngine.currentServerName = "OpenFlux (${activatedState.transportType.displayName})"
+                RealVpnCoreEngine.currentServerName = "OpenFlux (${cachedState.transportType.displayName})"
                 RealVpnCoreEngine.isEmergencyMode = true
                 vpnCoreEngine.start(configJson)
                 _uiState.update { it.copy(isEmergencyLaunching = false) }
+
+                // Fire-and-forget activation/telemetry after tunnel startup; network failures are ignored
+                emergencyRepo.activateInBackground()
             } catch (e: Exception) {
                 runCatching { OpenFluxEngine.stop("Ошибка запуска экстренного режима") }
                 RealVpnCoreEngine.isEmergencyMode = false

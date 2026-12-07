@@ -67,7 +67,7 @@ object WhitelistDetectorService {
     private const val PREFS_NAME = "k2p_whitelist_prefs"
     private const val KEY_LAST_AUTO_CHECK_TS = "last_auto_check_timestamp"
     private const val AUTO_CHECK_COOLDOWN_MS = 600_000L // 10 minutes
-    private const val TIMEOUT_MS = 3500L
+    private const val TIMEOUT_MS = 6000L
 
     private const val DIAGNOSTICS_CHANNEL_ID = "k2p_diagnostics"
     private const val DIAGNOSTICS_NOTIFICATION_ID = 3002

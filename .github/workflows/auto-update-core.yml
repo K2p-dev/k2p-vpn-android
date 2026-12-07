@@ -8,12 +8,16 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: auto-update-core
+  cancel-in-progress: false
+
 jobs:
   check-and-update:
     name: Check Updates for Xray & RU Geodata
     runs-on: ubuntu-latest
     outputs:
-      has_updates: ${{ steps.updater.outputs.has_updates }}
+      has_updates: ${{ steps.git_push.outputs.pushed == 'true' }}
       tag_name: ${{ steps.updater.outputs.tag_name }}
 
     steps:
@@ -33,9 +37,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python - << 'EOF'
+          import hashlib
           import json
           import os
           import re
+          import shutil
+          import subprocess
+          import tempfile
           import urllib.request
 
           headers = {
@@ -48,17 +56,40 @@ jobs:
 
           def fetch_json(url):
               req = urllib.request.Request(url, headers=headers)
-              with urllib.request.urlopen(req) as resp:
+              with urllib.request.urlopen(req, timeout=30) as resp:
                   return json.loads(resp.read().decode())
 
-          def download_file(url, dest):
+          def sha256_file(path):
+              if not os.path.exists(path):
+                  return None
+              h = hashlib.sha256()
+              with open(path, "rb") as f:
+                  for chunk in iter(lambda: f.read(65536), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          def download_if_changed(url, dest):
               print(f"Downloading {url} to {dest}...")
               req = urllib.request.Request(url, headers={"User-Agent": "K2P-VPN-Actions"})
-              with urllib.request.urlopen(req) as resp, open(dest, "wb") as f:
-                  f.write(resp.read())
+              os.makedirs(os.path.dirname(dest), exist_ok=True)
+              fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(dest))
+              os.close(fd)
+              try:
+                  with urllib.request.urlopen(req, timeout=120) as resp, open(tmp_path, "wb") as f:
+                      shutil.copyfileobj(resp, f)
+                  if os.path.getsize(tmp_path) == 0:
+                      raise ValueError(f"Downloaded empty file from {url}")
+                  if sha256_file(tmp_path) == sha256_file(dest):
+                      print(f"No binary changes for {dest}.")
+                      return False
+                  shutil.move(tmp_path, dest)
+                  return True
+              finally:
+                  if os.path.exists(tmp_path):
+                      os.remove(tmp_path)
 
           versions_file = ".github/versions.json"
-          with open(versions_file, "r") as f:
+          with open(versions_file, "r", encoding="utf-8") as f:
               versions = json.load(f)
 
           current_xray_tag = versions.get("xray_tag", "")
@@ -75,11 +106,10 @@ jobs:
                   print(f"New Xray release found: {latest_xray_tag} (current: {current_xray_tag})")
                   aar_asset = next((a for a in xray_release.get("assets", []) if a["name"].endswith(".aar")), None)
                   if aar_asset:
-                      os.makedirs("app/libs", exist_ok=True)
-                      download_file(aar_asset["browser_download_url"], "app/libs/libv2ray.aar")
-                      versions["xray_tag"] = latest_xray_tag
-                      updated = True
-                      reasons.append(f"Xray {latest_xray_tag}")
+                      if download_if_changed(aar_asset["browser_download_url"], "app/libs/libv2ray.aar"):
+                          versions["xray_tag"] = latest_xray_tag
+                          updated = True
+                          reasons.append(f"Xray {latest_xray_tag}")
           except Exception as e:
               print(f"Failed to check Xray release: {e}")
 
@@ -89,28 +119,39 @@ jobs:
               latest_sha = commit_data.get("sha", "")
               if latest_sha and latest_sha != current_geodata_sha:
                   print(f"New RU geodata commit found: {latest_sha[:8]} (current: {current_geodata_sha[:8]})")
-                  os.makedirs("app/src/main/assets", exist_ok=True)
-                  download_file("https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat", "app/src/main/assets/geoip.dat")
-                  download_file("https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geosite.dat", "app/src/main/assets/geosite.dat")
-                  versions["geodata_sha"] = latest_sha
-                  updated = True
-                  reasons.append(f"RU rules {latest_sha[:7]}")
+                  geoip_changed = download_if_changed(
+                      "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat",
+                      "app/src/main/assets/geoip.dat"
+                  )
+                  geosite_changed = download_if_changed(
+                      "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geosite.dat",
+                      "app/src/main/assets/geosite.dat"
+                  )
+                  if geoip_changed or geosite_changed:
+                      versions["geodata_sha"] = latest_sha
+                      updated = True
+                      reasons.append(f"RU rules {latest_sha[:7]}")
           except Exception as e:
               print(f"Failed to check geodata: {e}")
 
           if not updated:
               print("No updates found.")
-              with open(os.environ["GITHUB_OUTPUT"], "a") as gh_out:
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as gh_out:
                   gh_out.write("has_updates=false\n")
               exit(0)
 
-          with open(versions_file, "w") as f:
+          with open(versions_file, "w", encoding="utf-8") as f:
               json.dump(versions, f, indent=2)
+              f.write("\n")
 
           # 3. Increment app/build.gradle.kts
           gradle_path = "app/build.gradle.kts"
           with open(gradle_path, "r", encoding="utf-8") as f:
               gradle_content = f.read()
+
+          existing_tags = set(
+              subprocess.check_output(["git", "tag", "--list"], text=True).splitlines()
+          )
 
           code_match = re.search(r'versionCode\s*=\s*(\d+)', gradle_content)
           old_code = int(code_match.group(1)) if code_match else 6
@@ -123,8 +164,12 @@ jobs:
               minor = name_match.group(2)
               patch = int(name_match.group(3)) + 1
               suffix = name_match.group(4)
-              new_name = f"{major}.{minor}.{patch}{suffix}"
-              tag_name = f"v{major}.{minor}.{patch}-beta"
+              while True:
+                  new_name = f"{major}.{minor}.{patch}{suffix}"
+                  tag_name = f"v{new_name.lower().replace(' ', '-')}"
+                  if tag_name not in existing_tags:
+                      break
+                  patch += 1
           else:
               new_name = "0.6.1 BETA"
               tag_name = "v0.6.1-beta"
@@ -136,23 +181,30 @@ jobs:
 
           print(f"Updated app version: {new_code} ({new_name}), tag: {tag_name}")
 
-          with open(os.environ["GITHUB_OUTPUT"], "a") as gh_out:
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as gh_out:
               gh_out.write("has_updates=true\n")
               gh_out.write(f"version_name={new_name}\n")
               gh_out.write(f"tag_name={tag_name}\n")
-              gh_out.write(f"commit_msg=chore(core): auto-update {', '.join(reasons)} to {new_name} [skip ci]\n")
+              gh_out.write(f"commit_msg=chore(core): auto-update {', '.join(reasons)} to {new_name}\n")
           EOF
 
       - name: Commit and Push Updates
+        id: git_push
         if: steps.updater.outputs.has_updates == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add .github/versions.json app/build.gradle.kts app/libs/libv2ray.aar app/src/main/assets/
+          if git diff --cached --quiet; then
+            echo "No staged changes detected. Skipping commit and tag."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git commit -m "${{ steps.updater.outputs.commit_msg }}"
-          git push origin HEAD:${{ github.ref_name }}
+          git push origin "HEAD:${{ github.ref_name }}"
           git tag "${{ steps.updater.outputs.tag_name }}"
-          git push origin "${{ steps.updater.outputs.tag_name }}"
+          git push origin "refs/tags/${{ steps.updater.outputs.tag_name }}"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
 
   trigger-release:
     name: Build & Publish Updated APK

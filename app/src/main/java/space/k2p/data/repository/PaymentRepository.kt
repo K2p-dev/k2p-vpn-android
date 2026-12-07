@@ -43,7 +43,12 @@ class PaymentRepository(
 
     suspend fun createPayment(months: Int): Result<CreatePaymentResponse> {
         return try {
-            val response = apiService.createPayment(CreatePaymentRequest(months = months))
+            val response = apiService.createPayment(
+                CreatePaymentRequest(
+                    months = months,
+                    source = "android"
+                )
+            )
             if (response.isSuccessful && response.body() != null) {
                 Result.success(response.body()!!)
             } else {

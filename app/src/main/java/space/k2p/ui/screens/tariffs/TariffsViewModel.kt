@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import space.k2p.data.api.model.ActiveDiscountDto
 import space.k2p.data.api.model.TariffDto
 import space.k2p.data.api.model.UserProfileResponse
 import space.k2p.data.repository.ClientRepository
@@ -20,6 +21,7 @@ data class TariffsUiState(
     val profile: UserProfileResponse? = null,
     val tariffs: List<TariffDto> = emptyList(),
     val discountPercent: Int = 0,
+    val activeDiscount: ActiveDiscountDto? = null,
     val errorMessage: String? = null,
     val isCreatingPayment: Boolean = false
 )
@@ -56,6 +58,7 @@ class TariffsViewModel(
                         profile = profileResult.getOrNull(),
                         tariffs = prices?.tariffs.orEmpty(),
                         discountPercent = prices?.discountPercent ?: 0,
+                        activeDiscount = prices?.activeDiscount,
                         isLoading = false
                     )
                 }

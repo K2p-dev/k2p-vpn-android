@@ -5,13 +5,19 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,6 +28,8 @@ import space.k2p.R
 import space.k2p.core.logging.AppLogger
 import space.k2p.core.logging.LogTag
 import space.k2p.core.preferences.EmergencyTransportStorage
+import space.k2p.core.vpn.VpnCoreProvider
+import space.k2p.core.vpn.VpnState
 import space.k2p.data.api.ClientApiService
 import space.k2p.data.api.model.ApiErrorResponse
 import space.k2p.data.api.model.EmergencyTransportResponse
@@ -44,14 +52,17 @@ class EmergencyTransportRepository(
         private const val NOTIFICATION_ID = 3003
     }
 
+    private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val storageMutex = Mutex()
     private val syncMutex = Mutex()
+    @Volatile
     private var loadedFromDisk = false
 
     private val _state = MutableStateFlow(EmergencyTransportState())
     val state: StateFlow<EmergencyTransportState> = _state.asStateFlow()
 
     suspend fun initFromStorage() {
-        syncMutex.withLock {
+        storageMutex.withLock {
             if (!loadedFromDisk) {
                 _state.value = storage.loadState()
                 loadedFromDisk = true
@@ -59,11 +70,13 @@ class EmergencyTransportRepository(
         }
     }
 
+    suspend fun getCachedState(): EmergencyTransportState {
+        initFromStorage()
+        return _state.value
+    }
+
     suspend fun syncFromServer(): Result<EmergencyTransportState> = syncMutex.withLock {
-        if (!loadedFromDisk) {
-            _state.value = storage.loadState()
-            loadedFromDisk = true
-        }
+        initFromStorage()
 
         val token = tokenStorage.tokenFlow.firstOrNull()
         if (token.isNullOrBlank()) {
@@ -114,8 +127,10 @@ class EmergencyTransportRepository(
                     lastError = null
                 )
 
-                storage.saveState(updated)
-                _state.value = updated
+                storageMutex.withLock {
+                    storage.saveState(updated)
+                    _state.value = updated
+                }
                 AppLogger.i(
                     LogTag.OPENFLUX,
                     "Синхронизация OpenFlux с аккаунтом: status=${updated.status}, type=${updated.transportType.apiValue}, hasSecret=${updated.sessionSecret.isNotBlank()}"
@@ -139,10 +154,7 @@ class EmergencyTransportRepository(
         docUrl: String,
         transportType: EmergencyTransportServiceType
     ): Result<EmergencyTransportState> = syncMutex.withLock {
-        if (!loadedFromDisk) {
-            _state.value = storage.loadState()
-            loadedFromDisk = true
-        }
+        initFromStorage()
 
         val trimmedUrl = docUrl.trim()
         _state.update { it.copy(isSyncing = true, lastError = null) }
@@ -175,8 +187,10 @@ class EmergencyTransportRepository(
                     lastError = null
                 )
 
-                storage.saveState(updated)
-                _state.value = updated
+                storageMutex.withLock {
+                    storage.saveState(updated)
+                    _state.value = updated
+                }
                 AppLogger.i(
                     LogTag.OPENFLUX,
                     "Привязка документа OpenFlux завершена: status=${updated.status}, type=${updated.transportType.apiValue}"
@@ -205,8 +219,10 @@ class EmergencyTransportRepository(
                     status = EmergencyTransportStatus.NOT_CONFIGURED,
                     lastSyncedAtMs = System.currentTimeMillis()
                 )
-                storage.saveState(cleared)
-                _state.value = cleared
+                storageMutex.withLock {
+                    storage.saveState(cleared)
+                    _state.value = cleared
+                }
                 AppLogger.i(LogTag.OPENFLUX, "Привязка OpenFlux удалена из аккаунта")
                 Result.success(cleared)
             } else {
@@ -221,14 +237,28 @@ class EmergencyTransportRepository(
         }
     }
 
-    suspend fun activateOnServer(): Result<EmergencyTransportState> = syncMutex.withLock {
-        if (!loadedFromDisk) {
-            _state.value = storage.loadState()
-            loadedFromDisk = true
+    fun activateInBackground() {
+        bgScope.launch {
+            try {
+                // Wait until VPN tunnel is established (or disconnects / times out) before telemetry call
+                val finalState = withTimeoutOrNull(8_000L) {
+                    VpnCoreProvider.engine.state.first {
+                        it == VpnState.CONNECTED || it == VpnState.DISCONNECTED
+                    }
+                }
+                if (finalState != VpnState.CONNECTED) return@launch
+                activateOnServer(isBackground = true)
+            } catch (_: Exception) {
+                // Fire-and-forget: completely ignore background telemetry errors
+            }
         }
+    }
+
+    suspend fun activateOnServer(isBackground: Boolean = false): Result<EmergencyTransportState> = syncMutex.withLock {
+        initFromStorage()
 
         val current = _state.value
-        AppLogger.i(LogTag.OPENFLUX, "Запрос активации персонального воркера OpenFlux в Хельсинки...")
+        AppLogger.i(LogTag.OPENFLUX, "Запрос активации/телеметрии воркера OpenFlux на сервере...")
         return try {
             val response = apiService.activateEmergencyTransport()
             if (response.isSuccessful) {
@@ -243,8 +273,10 @@ class EmergencyTransportRepository(
                         ?: current.sessionSecret,
                     lastSyncedAtMs = System.currentTimeMillis()
                 )
-                storage.saveState(updated)
-                _state.value = updated
+                storageMutex.withLock {
+                    storage.saveState(updated)
+                    _state.value = updated
+                }
                 AppLogger.i(
                     LogTag.OPENFLUX,
                     "Воркер OpenFlux активирован на сервере (workerStatus=${body?.workerStatus ?: "ready"})"
@@ -252,18 +284,29 @@ class EmergencyTransportRepository(
                 Result.success(updated)
             } else {
                 val err = parseError(response)
-                AppLogger.e(LogTag.OPENFLUX, "Ошибка активации воркера OpenFlux: ${err.message}")
+                if (isBackground) {
+                    AppLogger.w(LogTag.OPENFLUX, "Фоновая активация OpenFlux пропущена: ${err.message}")
+                } else {
+                    AppLogger.e(LogTag.OPENFLUX, "Ошибка активации воркера OpenFlux: ${err.message}")
+                }
                 Result.failure(err)
             }
         } catch (e: Exception) {
-            AppLogger.e(LogTag.OPENFLUX, "Сбой сети при активации OpenFlux: ${e.message}", e)
+            if (isBackground) {
+                AppLogger.w(LogTag.OPENFLUX, "Фоновая активация OpenFlux пропущена (нет связи с API): ${e.message}")
+            } else {
+                AppLogger.e(LogTag.OPENFLUX, "Сбой сети при активации OpenFlux: ${e.message}", e)
+            }
             Result.failure(e)
         }
     }
 
-    suspend fun clearLocal() = syncMutex.withLock {
-        storage.clear()
-        _state.value = EmergencyTransportState()
+    suspend fun clearLocal() {
+        storageMutex.withLock {
+            storage.clear()
+            _state.value = EmergencyTransportState()
+            loadedFromDisk = true
+        }
     }
 
     fun ensureNotificationChannel() {
